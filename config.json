@@ -1,0 +1,10 @@
+{
+  "browser_channel": "msedge",
+  "composer_timeout_seconds": 15,
+  "reply_timeout_seconds": 180,
+  "selectors": {
+    "composer": ["#prompt-textarea", "textarea[data-id=\"root\"]"],
+    "assistant": "[data-message-author-role=\"assistant\"]",
+    "stop": ["[data-testid=\"stop-button\"]", "button[aria-label=\"Stop generating\"]", "button[aria-label=\"생성 중지\"]"]
+  }
+}

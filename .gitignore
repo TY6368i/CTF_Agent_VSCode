@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+browser-profile/
+runs/
+logs/
+latest_observation.json
+gpt_diagnostics.json
+*.zip
+
+jev-key.dpapi
+settings.json
+*.stdout.txt
+*.stderr.txt

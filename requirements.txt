@@ -1,0 +1,6 @@
+pywinauto==0.6.9
+psutil>=5.9,<8
+pywin32>=306
+comtypes>=1.4,<2
+Pillow>=10,<13
+pypdf>=5,<7
