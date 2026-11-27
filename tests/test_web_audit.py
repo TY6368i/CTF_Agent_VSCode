@@ -47,9 +47,9 @@ class WebAuditTests(unittest.TestCase):
             self.assertIn('관리자 권한 획득을 뜻하지 않습니다', result['reason'])
             self.assertEqual(transport.calls[0][-1], 'capstone12.duckdns.org')
             self.assertIn('80,443', transport.calls[0])
-            saved = (Path(root) / 'web-findings.json').read_text()
+            saved = (Path(root) / 'web-findings.json').read_text(encoding='utf-8')
             self.assertNotIn('apikey', saved)
-            self.assertIsNone(json.loads((Path(root) / 'web-audit-session.json').read_text())['pending'])
+            self.assertIsNone(json.loads((Path(root) / 'web-audit-session.json').read_text(encoding='utf-8'))['pending'])
 
     def test_empty_existing_tables_complete_negative_check(self):
         url = 'https://capstone12.duckdns.org'

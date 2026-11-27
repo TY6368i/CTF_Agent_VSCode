@@ -8,6 +8,7 @@ import urllib.error
 from pathlib import Path
 from .protocol import ACTIONS, PROMPT, dump, make_request, new_id, now, validate_reply, write_json
 from .budget import BudgetExpired, check_stop
+from .step_observer import attempted, emit
 
 
 def normalize(text): return ''.join(str(text).split()).casefold()
@@ -118,11 +119,12 @@ class Jev:
         return choice,confidence
 
 class Agent:
-    def __init__(self,desktop,jev,planner,stop,folder,log,scope,limits=None):
+    def __init__(self,desktop,jev,planner,stop,folder,log,scope,limits=None,*,observer=None):
         self.desktop,self.jev,self.planner=desktop,jev,planner
         self.stop,self.folder,self.log,self.scope=stop,Path(folder),log,scope
         self.session_id=self.folder.name
         self.limits=limits or {}
+        self.observer=observer
         self.planner_label=getattr(planner, 'label', '계획자')
         self.history=[]; self.pending=None; self.steps=[]; self.index=0
         self.goal=''; self.plans=0; self.used_effects=set(); self.goal_verified=False
@@ -154,6 +156,8 @@ class Agent:
         # Always cross the file boundary and revalidate, regardless of transport.
         reply=validate_reply(Path(path).read_text(encoding='utf-8-sig'),request)
         write_json(request_dir/'accepted.json',reply)
+        emit(self.observer, 'decision', 'success', '화면 계획 수락', 'codex',
+             next_plan=reply['status'])
         if reply['status']=='need_user': return reply['reason'] or '계획자가 추가 정보나 확인을 요청했습니다.'
         if reply['status']=='done':
             if (not self.history or self.history[-1]['outcome']!='verified'
@@ -170,7 +174,9 @@ class Agent:
         if not self.goal or len(self.goal)>2000: return self.save('error','목표는 1~2,000자로 입력하세요.')
         obs=None; action_count=0; wait_count=0; started=time.monotonic()
         try:
-            obs=self.desktop.observe(None,self.stop)
+            with attempted(self.observer, 'windows', '초기 화면 관찰', kind='analysis'):
+                obs=self.desktop.observe(None,self.stop)
+            emit(self.observer, 'result', 'success', '초기 화면 관찰', 'windows')
             help_reason=self.plan(obs,'사용자의 자연어 목표를 현재 화면에서 실행할 단계로 정리하세요.')
             if help_reason: return self.save('needs_user',help_reason,obs)
             for cycle in range(60):
@@ -182,11 +188,13 @@ class Agent:
                 self.check()
                 options=candidates_for(step,obs)
                 if options:
-                    choice,confidence=self.jev.choose(self.goal,step,obs,options)
-                    self.check()
-                    valid={c['id']:c for c in options}
-                    if choice not in valid and choice not in ('wait','ask_gpt'): raise ValueError('없는 후보 ID')
-                    if not math.isfinite(confidence) or not 0<=confidence<=1: raise ValueError('신뢰도 범위 오류')
+                    with attempted(self.observer, 'windows', 'Jev 후보 선택', kind='analysis'):
+                        choice,confidence=self.jev.choose(self.goal,step,obs,options)
+                        self.check()
+                        valid={c['id']:c for c in options}
+                        if choice not in valid and choice not in ('wait','ask_gpt'): raise ValueError('없는 후보 ID')
+                        if not math.isfinite(confidence) or not 0<=confidence<=1: raise ValueError('신뢰도 범위 오류')
+                    emit(self.observer, 'decision', 'success', 'Jev 선택 응답 확인', 'windows')
                     self.log(f'Jev {choice}, confidence={confidence:.3f}')
                 else: choice,confidence='ask_gpt',1.0
                 if choice=='wait' and wait_count<2 and confidence>=.8:
@@ -209,17 +217,21 @@ class Agent:
                 self.pending={'step':step,'selected':selected,'before':obs,'effect':effect}
                 if effect: self.used_effects.add(signature)
                 self.save('running','행동 전에 실행 상태를 기록했습니다.',obs)
-                self.check()
-                self.desktop.execute(selected,step,self.stop)
-                action_count+=1
-                event['outcome']='input_requested'
-                success=False
-                for _ in range(3):
-                    if self.stop.wait(.6): self.check()
-                    # Observe foreground/new popup, not a stale planned title after navigation.
-                    after=self.desktop.observe(None,self.stop)
+                with attempted(self.observer, 'windows', step['action']):
                     self.check()
-                    if verified(step,obs,after,selected): success=True; break
+                    self.desktop.execute(selected,step,self.stop)
+                    action_count+=1
+                    event['outcome']='input_requested'
+                    success=False
+                    for _ in range(3):
+                        if self.stop.wait(.6): self.check()
+                        # Observe foreground/new popup, not a stale planned title after navigation.
+                        after=self.desktop.observe(None,self.stop)
+                        self.check()
+                        if verified(step,obs,after,selected): success=True; break
+                emit(self.observer, 'result', 'success' if success else 'blocked',
+                     step['action'], 'windows',
+                     reason='화면 후조건 확인' if success else '화면 후조건 미확인')
                 if not success:
                     event['outcome']='unverified'
                     if effect:

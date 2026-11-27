@@ -40,3 +40,35 @@ def receive_upload(r):
         raise ValueError('Upload hash mismatch')
     return {'id': r['id'], 'path': str(path), 'offset': r['offset'] + len(data),
             'sha256': r['sha256'], 'complete': complete}
+
+
+def verify_upload(r):
+    """Read only a prior private upload and report its current digest."""
+    if set(r) != {'verify_upload', 'id', 'path', 'sha256', 'bytes'} or r['verify_upload'] is not True:
+        raise ValueError('Verify upload fields')
+    if not isinstance(r['id'], str) or not re.fullmatch(r'[a-f0-9-]{36}', r['id']):
+        raise ValueError('Verify upload ID')
+    if (not isinstance(r['sha256'], str) or not re.fullmatch(r'[a-f0-9]{64}', r['sha256'])
+            or type(r['bytes']) is not int or not 0 <= r['bytes'] <= 8 * 1024 * 1024):
+        raise ValueError('Verify upload digest')
+    if not isinstance(r['path'], str):
+        raise ValueError('Verify upload path')
+    path = Path(r['path'])
+    temp = Path(tempfile.gettempdir())
+    if (not path.is_absolute() or path.parent.parent != temp
+            or not re.fullmatch(r'ctf-attachment-[a-f0-9-]{36}', path.parent.name)
+            or path.name in ('', '.', '..') or '\0' in r['path']):
+        raise ValueError('Verify upload path')
+    if not path.exists():
+        return {'id': r['id'], 'path': r['path'], 'state': 'missing', 'sha256': '', 'bytes': 0}
+    if (path.parent.is_symlink() or path.parent.stat().st_uid != os.getuid()
+            or path.is_symlink() or not path.is_file() or path.stat().st_uid != os.getuid()):
+        raise ValueError('Verify upload owner or type')
+    if path.stat().st_size > 8 * 1024 * 1024:
+        return {'id': r['id'], 'path': r['path'], 'state': 'mismatch',
+                'sha256': '', 'bytes': path.stat().st_size}
+    data = path.read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    status = 'match' if actual == r['sha256'] and len(data) == r['bytes'] else 'mismatch'
+    return {'id': r['id'], 'path': r['path'], 'state': status,
+            'sha256': actual, 'bytes': len(data)}

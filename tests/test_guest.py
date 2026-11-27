@@ -5,7 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from desktop_agent.budget import RunBudget
 from desktop_agent.catalog import with_guest_catalog, ensure_kali_running
@@ -76,6 +76,17 @@ class GuestLoopTests(unittest.TestCase):
         result = self.run_agent([lambda r: plan(r, status='done', evidence=['invented'])])
         self.assertEqual(result['status'], 'needs_user')
         self.assertFalse(self.transport.calls)
+
+    def test_ambiguous_ssh_result_publishes_blocked_without_output(self):
+        observer = Mock()
+        planner = FakePlanner([lambda r: plan(r, ['echo', 'private-argument'])])
+        with self.assertRaises(RuntimeError):
+            GuestAgent(FakeTransport(ambiguous=True), planner, self.stop, self.folder,
+                       self.settings, observer=observer).run('inspect')
+        self.assertEqual(observer.emit.call_args.args[:2], ('error', 'blocked'))
+        self.assertNotIn('private-argument', str(observer.mock_calls))
+        state = json.loads((self.folder / 'guest-session.json').read_text(encoding='utf-8'))
+        self.assertIsNotNone(state['pending'])
 
     def test_multiline_completion_report_does_not_repeat_command(self):
         report = 'ifconfig 실행 결과:\r\n인터페이스\t주소\n' + '실제 결과 설명\n' * 300

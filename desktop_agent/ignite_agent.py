@@ -1,4 +1,4 @@
-"""Autonomous, bounded attempt for the user-started TryHackMe Ignite room.
+"""Observed attempt for the user-started TryHackMe Ignite room.
 
 The model supplies one action at a time; observed terminal output informs the
 next request. This never contains a hardcoded flag or copied exploit chain.
@@ -12,6 +12,7 @@ from .codex_planner import object_schema
 from .interactive_ssh import KaliTerminals
 from .goal_spec import verified_output_candidates
 from .protocol import dump, exact, new_id, now, write_json
+from .step_observer import attempted, emit, terminal_snapshot
 
 PROMPT = '''당신은 사용자 자신이 시작한 TryHackMe Ignite 실습 인스턴스만 분석하는 계획자입니다.
 도구를 직접 호출하거나 파일을 변경하지 말고 정확히 한 단계의 JSON만 반환하세요.
@@ -28,7 +29,7 @@ command/interactive_start의 command에는 한 번의 목적이 분명한 명령
 결과의 status=ready는 명령 완료, status=running은 여전히 실행 중입니다. 출력의 문자열을 보기만 하고 완료했다고 주장하지 마세요.
 각 행동 결과 ID를 기록하고, 출력에서 확인한 플래그 후보와 해당 ID를 연결하세요. 최종 done은 user와 root의 서로 다른 실제 출력 근거를 포함하세요.
 정답란 자동 제출은 지원하지 않습니다. 사용자가 문제 목표를 달성했는지 플랫폼에서 확인하기 전까지는 '후보'로 보고하세요.
-시간 제한 및 중단 상태를 존중하세요. SSH/계정 정책 제한을 회피하지 마세요. 권한·네트워크 범위를 벗어나면 need_user로 멈추세요.
+요청의 steps_remaining과 run_time_limit_seconds를 존중하세요. null이면 해당 전체 상한이 없습니다. 개별 명령 대기 제한과 사용자 중지는 항상 유효합니다. SSH/계정 정책 제한을 회피하지 마세요. 권한·네트워크 범위를 벗어나면 need_user로 멈추세요.
 모든 필드는 항상 포함하세요. command/interactive_start 이외 command="", input 이외 input="", done 이외 flags={"user":"","root":""},evidence=[].
 reason은 비어 있지 않은 2000자 이하의 짧은 설명입니다. wait_seconds와 idle_seconds는 JSON 정수로 항상 포함하세요.
 command/interactive_start/input은 보통 wait_seconds=15, idle_seconds=2, wait은 wait_seconds=30, idle_seconds=2로 설정하세요.
@@ -139,12 +140,14 @@ def verified_candidates(plan, history):
 
 
 class IgniteAgent:
-    def __init__(self, ip, planner, settings, stop, folder, log=None, terminal_factory=None):
+    def __init__(self, ip, planner, settings, stop, folder, log=None, terminal_factory=None,
+                 *, observer=None):
         self.ip = target_ip(ip)
         self.planner, self.settings, self.stop = planner, settings, stop
         self.folder = Path(folder)
         self.log = log or (lambda value: None)
         self.terminal_factory = terminal_factory
+        self.observer = observer
 
     def run(self):
         session = self.folder / 'ignite-session.json'
@@ -157,12 +160,15 @@ class IgniteAgent:
                                'minimum_evidence': 2, 'platform_verification': 'external'},
                  'pending': None, 'history': []}
         write_json(session, state)
-        self.log('Ignite 실습 IP ' + self.ip + '에 대한 실행을 시작합니다. 최대 20분입니다.')
+        max_steps = self.settings.get('ctf_max_steps', 0)
+        max_seconds = self.settings.get('ctf_max_seconds', 0)
+        time_limit = f'전체 최대 {max_seconds}초' if max_seconds else '전체 시간 제한 없음'
+        step_limit = f'최대 {max_steps}단계' if max_steps else '전체 단계 제한 없음'
+        self.log(f'Ignite 실습 IP {self.ip}에 대한 실행을 시작합니다. {time_limit} · {step_limit}.')
         previous = None
         try:
-            # 60 decisions within the shared 20-minute budget. Network/model
-            # delays normally hit the time budget sooner than this ceiling.
-            for index in range(60):
+            index = 0
+            while not max_steps or index < max_steps:
                 check_stop(self.stop)
                 request = {'session_id': state['session_id'], 'request_id': new_id(),
                            'room': 'ignite', 'target_ip': self.ip,
@@ -170,7 +176,9 @@ class IgniteAgent:
                            'history': [{**row, 'result': {**row['result'],
                                'output': row['result']['output'][-5000:]}}
                                for row in state['history'][-14:]],
-                           'steps_remaining': 60-index}
+                           'steps_remaining': max_steps-index if max_steps else None,
+                           'run_time_limit_seconds': max_seconds or None}
+                index += 1
                 stepdir = self.folder / request['request_id']
                 write_json(stepdir / 'request.json', request)
                 value = self.planner.request_json(PROMPT + '\n' + dump(request),
@@ -194,6 +202,8 @@ class IgniteAgent:
                     raise
                 write_json(stepdir / 'accepted.json', plan)
                 action = plan['action']
+                emit(self.observer, 'decision', 'success', '터미널 계획 수락', 'codex',
+                     next_plan=action)
                 if action == 'need_user':
                     return {'status': 'needs_user', 'reason': plan['reason']}
                 if action == 'done':
@@ -211,27 +221,33 @@ class IgniteAgent:
                                     'command': plan['command'], 'input': plan['input'],
                                     'attempted_at': now()}
                 write_json(session, state)
-                check_stop(self.stop)
-                term = terminals.get(plan['terminal'])
-                if action in ('command', 'interactive_start'):
-                    result = term.command(plan['command'], plan['wait_seconds'],
-                                          plan['idle_seconds'], interactive=action == 'interactive_start')
-                elif action == 'input':
-                    result = term.send(plan['input'], plan['wait_seconds'], plan['idle_seconds'])
-                else:
-                    result = term.wait(plan['wait_seconds'], plan['idle_seconds'])
-                check_stop(self.stop)
+                step = f"{plan['terminal']} · {action}"
+                with attempted(self.observer, 'kali', step):
+                    check_stop(self.stop)
+                    term = terminals.get(plan['terminal'])
+                    if action in ('command', 'interactive_start'):
+                        result = term.command(plan['command'], plan['wait_seconds'],
+                                              plan['idle_seconds'], interactive=action == 'interactive_start')
+                    elif action == 'input':
+                        result = term.send(plan['input'], plan['wait_seconds'], plan['idle_seconds'])
+                    else:
+                        result = term.wait(plan['wait_seconds'], plan['idle_seconds'])
+                    check_stop(self.stop)
                 row = {'id': ident, 'action': action, 'terminal': plan['terminal'],
                        'command': plan['command'], 'input': plan['input'], 'result': result}
                 write_json(stepdir / 'terminal-result.json', row)
                 state['history'].append(row)
                 state['pending'] = None
                 write_json(session, state)
+                status, explanation = terminal_snapshot(result['status'])
+                emit(self.observer, 'result', status, step, 'kali', reason=explanation,
+                     evidence_id=ident if result.get('output') else None)
                 self.log(f"{plan['terminal']} {action}: {result['status']} · {result['reason']}")
                 if result['output']:
                     self.log(result['output'][-4000:])
                 if result['status'] == 'closed':
                     return {'status': 'needs_user', 'reason': 'SSH 대화형 세션이 종료되었습니다. 상태를 확인하세요.'}
-            return {'status': 'paused', 'reason': 'Ignite 단계 상한에 도달했습니다. 플래그 획득 여부는 실행 기록을 확인하세요.'}
+            check_stop(self.stop)
+            return {'status': 'paused', 'reason': '설정한 Ignite 단계 상한에 도달했습니다. 플래그 획득 여부는 실행 기록을 확인하세요.'}
         finally:
             terminals.close()

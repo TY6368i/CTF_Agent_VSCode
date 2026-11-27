@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080f1a">
+  <title>CTF Agent · 시스템 관제</title>
+  <script src="/static/dashboard-theme.js"></script>
+  <link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+  <header class="mast">
+    <a class="brand" href="#overview" aria-label="CTF Agent 시스템 관제">
+      <i class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></i>
+      <strong>CTF<span>AGENT</span></strong>
+    </a>
+    <nav aria-label="화면 이동">
+      <a href="#overview" aria-current="location">토폴로지</a><a href="#activity">실행 기록</a><a href="#knowledge-section">지식베이스</a><a href="/lab">내부망 실습</a>
+    </nav>
+    <span id="connection" class="link-status" role="status">연결 확인 중</span>
+  </header>
+  <main>
+    <header class="page-heading" id="overview">
+      <div><p class="kicker">SYSTEM TOPOLOGY</p><h1>시스템 관제</h1></div>
+      <div class="display-options">
+        <div class="segmented" role="group" aria-label="화면 테마">
+          <button type="button" data-theme-choice="light" aria-pressed="false">화이트</button>
+          <button type="button" data-theme-choice="dark" aria-pressed="true">블랙</button>
+        </div>
+        <div class="session-picker"><label for="runs">관찰 세션</label><select id="runs"><option value="">자동 추적 · 에이전트 실행 대기</option></select></div>
+      </div>
+    </header>
+    <div class="monitor">
+      <section class="panel topology" id="graph-panel" aria-labelledby="topology-title">
+        <header class="panel-heading">
+          <h2 id="topology-title"><i class="layer-icon" aria-hidden="true"></i>실행 토폴로지</h2>
+          <div class="view-controls" aria-label="토폴로지 보기">
+            <div class="segmented"><button type="button" data-view="iso" aria-pressed="true">입체 보기</button><button type="button" data-view="spread" aria-pressed="false">펼쳐 보기</button></div>
+            <button type="button" id="scene-expand" class="icon-button" aria-label="토폴로지 전체 화면" title="전체 화면"><i class="expand-icon" aria-hidden="true"></i></button>
+          </div>
+        </header>
+        <div class="scene"><div id="graph" aria-label="시스템 구성 요소"></div></div>
+        <footer class="board-legend" aria-label="계층">
+          <span class="legend-caption">계층</span>
+          <span><i class="swatch analysis"></i>분석</span><span><i class="swatch execution"></i>실행</span><span><i class="swatch evidence"></i>검증 · 보고</span>
+          <small id="graph-mode"></small>
+        </footer>
+      </section>
+      <aside class="sidebar">
+        <section class="panel inspector">
+          <header class="panel-heading"><h2>노드 상세</h2><span class="micro">INSPECTOR</span></header>
+          <div id="node-detail">노드를 선택하세요.</div>
+        </section>
+        <section class="panel telemetry">
+          <header class="panel-heading"><h2>세션 현황</h2><span id="state" class="state">대기</span></header>
+          <div class="telemetry-body">
+            <p class="session-name" id="session-title">선택된 세션 없음</p>
+            <small id="worker-status">Windows 실행기 연결 확인 중</small>
+            <div class="metrics">
+              <div><span>경과 시간</span><strong id="elapsed">—</strong></div>
+              <div><span>기록 이벤트</span><strong id="event-count">0</strong></div>
+            </div>
+            <h3>환경별 이벤트</h3><div id="environment-bars"></div>
+            <div class="verdict"><span>Flag 검증</span><strong id="verdict">후보 없음</strong></div>
+            <small id="session-meta"></small>
+          </div>
+        </section>
+      </aside>
+    </div>
+    <section class="panel activity" id="activity">
+      <header class="panel-heading"><h2>실행 기록</h2><div class="segmented"><button type="button" data-log="events" aria-pressed="true">이벤트</button><button type="button" data-log="terminal-log" aria-pressed="false">터미널</button></div></header>
+      <div id="events"></div><pre id="terminal-log" hidden>출력 대기 중</pre>
+    </section>
+    <div class="utilities">
+      <section class="panel tools"><header class="panel-heading"><h2>작업 설정</h2></header>
+        <div class="tools-body">
+          <details id="dreamhack-intake">
+            <summary>Dreamhack 문제 가져오기</summary>
+            <form id="dreamhack-form">
+              <label for="dreamhack-title">문제 이름</label>
+              <input id="dreamhack-title" required maxlength="150" placeholder="문제 페이지에 표시된 이름">
+              <label for="dreamhack-category">문제 유형</label>
+              <select id="dreamhack-category">
+                <option value="pwn">Pwnable</option><option value="web">Web</option>
+                <option value="rev">Reversing</option><option value="misc">기타</option>
+              </select>
+              <label for="dreamhack-description">문제 설명 (선택)</label>
+              <textarea id="dreamhack-description" rows="2" maxlength="2000"></textarea>
+              <label for="dreamhack-connection">접속 정보 (선택)</label>
+              <textarea id="dreamhack-connection" rows="3" maxlength="2000" aria-describedby="dreamhack-connection-hint" placeholder="현재 인스턴스의 Host·Port 두 줄, nc 한 줄 또는 포트가 포함된 URL"></textarea>
+              <small id="dreamhack-connection-hint">인스턴스를 새로 열었다면 현재 주소를 복사하세요. 화살표 왼쪽 숫자가 외부 포트입니다.</small>
+              <label for="dreamhack-file">다운로드한 문제 파일 (선택)</label>
+              <input id="dreamhack-file" type="file" aria-describedby="dreamhack-file-hint">
+              <small id="dreamhack-file-hint">ZIP 또는 개별 파일 1개, 최대 8 MiB. 로컬에서 파일 정보와 DH{…} 후보를 확인합니다.</small>
+              <div class="actions">
+                <button type="submit" id="dreamhack-import">문제 기록 저장</button>
+                <button type="submit" id="dreamhack-start">기록 후 에이전트 시작</button>
+              </div>
+            </form>
+            <small id="dreamhack-message" role="status" aria-live="polite"></small>
+          </details>
+          <div class="actions attachment-actions"><button id="choose-folder" aria-describedby="chosen-folder">문제 폴더</button><button id="choose-file" aria-describedby="chosen-folder">문제 파일</button><button id="choose-image" aria-describedby="chosen-images">사진 첨부</button><button id="choose-reference" aria-describedby="chosen-references">참고 PDF·텍스트</button></div><small id="chosen-folder">선택된 자료 없음</small><small id="chosen-images">첨부한 사진 없음</small><small id="chosen-references">첨부한 참고 문서 없음</small><small id="chosen-target">현재 실습 대상 없음</small>
+          <div id="chat-history" role="log" aria-label="최근 대화" tabindex="0" hidden></div>
+          <form id="chat-form">
+            <label for="goal-input">메시지</label>
+            <textarea id="goal-input" rows="2" maxlength="4000" aria-describedby="goal-hint" placeholder="질문이나 작업 목표를 입력하세요"></textarea>
+            <small id="goal-hint" class="field-hint" role="status"></small>
+            <div class="actions"><button id="start-goal" class="primary" type="submit">보내기</button><button id="stop-goal" type="button">실행 중지</button></div>
+          </form>
+          <fieldset id="dialog-panel" hidden>
+            <legend>대화 목표</legend>
+            <p id="dialog-description" hidden></p>
+            <small id="dialog-status" hidden></small>
+            <div class="actions dialog-actions">
+              <label id="dialog-mode-label">진행 방식
+                <select id="dialog-mode"><option value="goal">목표 달성까지</option><option value="timed">시간 지정</option></select>
+              </label>
+              <label id="dialog-duration" hidden><input id="dialog-minutes" type="number" min="1" max="20" step="1" value="20" aria-label="대화 시간(분)">분</label>
+              <button id="dialog-start" type="button">메시지로 시작</button>
+              <button id="dialog-resume" type="button" hidden>이어서 대화</button>
+              <button id="dialog-pause" type="button" hidden>일시정지</button>
+              <button id="dialog-end" type="button" hidden>목표 종료</button>
+            </div>
+          </fieldset>
+          <small id="control-message" role="status"></small>
+          <details><summary>세션 기록 추가</summary>
+            <form id="run-form"><label for="run-title">문제 이름</label><input id="run-title" required maxlength="150"><label for="run-category">유형</label><select id="run-category"><option>web</option><option>pwn</option><option>rev</option><option>misc</option></select>
+            <div class="actions"><button id="create-run">빈 세션 생성</button><button type="button" id="demo">데모 기록 생성</button></div></form>
+          </details>
+          <small id="session-message" role="status"></small>
+        </div>
+      </section>
+      <section class="panel tools" id="knowledge-section"><header class="panel-heading"><h2>지식베이스</h2></header>
+        <div class="tools-body"><label for="search">풀이 기록 검색</label><input id="search" type="search" placeholder="제목, 태그, 내용"><div id="knowledge"></div>
+          <details><summary>풀이 기록 저장</summary><form id="knowledge-form">
+            <label for="k-title">제목</label><input id="k-title" required maxlength="200"><label for="k-category">유형</label><select id="k-category"><option>web</option><option>pwn</option><option>rev</option><option>misc</option></select>
+            <label for="k-tags">태그</label><input id="k-tags" maxlength="300"><label for="k-content">내용</label><textarea id="k-content" rows="3" required maxlength="30000"></textarea><button id="save-knowledge">저장</button>
+          </form></details><small id="knowledge-message" role="status"></small>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>window.CTF_CONTROL_TOKEN='__CONTROL_TOKEN__';</script>
+  <script src="/static/control.js" defer></script>
+  <script type="module" src="/static/graph.js"></script>
+  <script type="module" src="/static/dashboard.js"></script>
+</body>
+</html>

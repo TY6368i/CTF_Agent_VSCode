@@ -27,6 +27,14 @@ class FolderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.workspace.bytes('../secret')
 
+    def test_single_selected_file_excludes_siblings(self):
+        (self.inputs / 'other.txt').write_text('not selected', encoding='utf-8')
+        workspace = FolderWorkspace(self.inputs / '문제.txt', self.stop)
+        self.assertEqual(list(workspace.files), ['문제.txt'])
+        self.assertIn('hello', workspace.read('문제.txt')['text'])
+        with self.assertRaises(ValueError):
+            workspace.read('other.txt')
+
     def test_changed_file_size_is_checked(self):
         with (self.inputs / '문제.txt').open('wb') as f:
             f.truncate(MAX_FILE + 1)
@@ -46,7 +54,7 @@ class FolderTests(unittest.TestCase):
     def test_local_completion_never_connects_ssh(self):
         calls = []
         def answer(prompt, schema, folder, stop):
-            req = extract_json((folder / 'request.json').read_text())
+            req = extract_json((folder / 'request.json').read_text(encoding='utf-8'))
             done = bool(req['history'])
             calls.append(done)
             return dict(schema='folder-plan/v1', session_id=req['session_id'], request_id=req['request_id'],
@@ -61,6 +69,24 @@ class FolderTests(unittest.TestCase):
                              {'max_plans': 4, 'max_actions': 3}).run('파일 내용을 요약해 줘')
         self.assertEqual(result['status'], 'completed')
         self.assertEqual(calls, [False, True])
+
+    def test_flag_candidate_requires_actual_evidence_text(self):
+        (self.inputs / '문제.txt').write_text('FLAG{observed}', encoding='utf-8')
+        def answer(prompt, schema, folder, stop):
+            req = extract_json((folder / 'request.json').read_text(encoding='utf-8'))
+            done = bool(req['history'])
+            return dict(schema='folder-plan/v1', session_id=req['session_id'], request_id=req['request_id'],
+                        action='done' if done else 'read',
+                        reason='FLAG{observed} 후보' if done else '파일 읽기',
+                        path='' if done else '문제.txt', offset=0, argv=[], cwd='', timeout_seconds=1,
+                        evidence=[req['history'][0]['id']] if done else [])
+        class Planner:
+            request_json = staticmethod(answer)
+        result = FolderAgent(self.inputs, Planner(), lambda: self.fail('SSH not needed'),
+                             self.stop, self.root / 'candidate-run',
+                             {'max_plans': 4, 'max_actions': 3}).run('Flag 후보 확인')
+        self.assertEqual(result['answer_candidate'], 'FLAG{observed}')
+        self.assertFalse(result['platform_verified'])
 
     def test_stale_id_and_false_evidence_rejected(self):
         req = {'session_id': 's', 'request_id': 'r'}

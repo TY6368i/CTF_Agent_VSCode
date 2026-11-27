@@ -4,3 +4,5 @@ pywin32>=306
 comtypes>=1.4,<2
 Pillow>=10,<13
 pypdf>=5,<7
+fastapi>=0.110,<0.116
+uvicorn>=0.27,<1

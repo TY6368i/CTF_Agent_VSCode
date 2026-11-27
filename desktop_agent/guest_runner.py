@@ -95,6 +95,8 @@ def main():
                  'python': sys.version.split()[0]}
     elif request.get('upload') is True:
         value = receive_upload(request)
+    elif request.get('verify_upload') is True:
+        value = verify_upload(request)
     else:
         value = execute(request)
     sys.stdout.buffer.write(json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8'))

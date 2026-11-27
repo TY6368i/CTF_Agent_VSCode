@@ -1,6 +1,7 @@
 import copy
 import tempfile
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
 from desktop_agent.protocol import validate_reply,write_json,dump,new_id
 from desktop_agent.engine import Agent,candidates_for,verified
@@ -50,6 +51,23 @@ class Jev:
     def choose(self,goal,step,obs,candidates):self.calls+=1;return self.choice or candidates[0]['id'],.99
 
 class AgentTests(unittest.TestCase):
+    def test_observed_windows_actions_hide_typed_value_and_survive_sink_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            observer = Mock()
+            def fail_on_attempt(kind, *args, **details):
+                if kind == 'command': raise OSError('storage offline')
+            observer.emit.side_effect = fail_on_attempt
+            desktop = Desktop()
+            agent = Agent(desktop, Jev(), Planner(), Stop(), Path(tmp)/'session',
+                          lambda s: None, ['KakaoTalk.exe'], observer=observer)
+            with self.assertLogs('desktop_agent.step_observer', level='WARNING'):
+                result = agent.run('안녕')
+            self.assertEqual(result['status'], 'completed')
+            self.assertEqual(desktop.calls, ['type_text', 'press_key'])
+            self.assertNotIn('안녕', str(observer.mock_calls))
+            self.assertIn(('result','success','press_key','windows'),
+                          [call.args for call in observer.emit.call_args_list])
+
     def setup_agent(self,folder,desktop=None,jev=None,planner=None,stop=None):
         self.desktop=desktop or Desktop();self.jev=jev or Jev();self.planner=planner or Planner();self.stop=stop or Stop()
         return Agent(self.desktop,self.jev,self.planner,self.stop,Path(folder)/'session',lambda s:None,['KakaoTalk.exe'])
@@ -67,7 +85,7 @@ class AgentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             agent=self.setup_agent(tmp,desktop=Desktop(fail=True));result=agent.run('입력')
             self.assertEqual(result['status'],'error');self.assertTrue(agent.pending['effect'])
-            self.assertIn('attempted',agent.journal.read_text())
+            self.assertIn('attempted',agent.journal.read_text(encoding='utf-8'))
     def test_unsupported_early_done_is_not_success(self):
         class EarlyDone:
             def ask(self,prompt,request,folder,stop):

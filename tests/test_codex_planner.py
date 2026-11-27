@@ -48,12 +48,12 @@ class CodexTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='공백 경로 ') as tmp:
             planner = CodexPlanner(runner=fake, command=['codex.exe'])
             path = planner.ask('안녕 & echo DO_NOT_EXECUTE', request(), tmp, Stop())
-            self.assertEqual(json.loads(path.read_text())['session_id'], 'session-한국어')
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['session_id'], 'session-한국어')
             args, options = fake.calls[0]
             self.assertIn('--output-schema', args)
             self.assertEqual(args[-1], '-')
             self.assertFalse(any('DO_NOT_EXECUTE' in x for x in args))
-            self.assertIn('DO_NOT_EXECUTE', options['stdin_path'].read_text())
+            self.assertIn('DO_NOT_EXECUTE', options['stdin_path'].read_text(encoding='utf-8'))
             self.assertIn('read-only', args)
             self.assertEqual(args[args.index('--model') + 1], 'gpt-6-sol')
             self.assertIn('model_provider="openai"', args)
@@ -66,6 +66,22 @@ class CodexTests(unittest.TestCase):
                          command=['codex']).ask('x', request(), tmp, Stop())
             args = fake.calls[0][0]
             self.assertEqual(args[args.index('--model') + 1], 'gpt-6-luna')
+
+    def test_image_is_passed_as_cli_file_not_prompt_text(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            photo = root / 'photo.png'
+            Image.new('RGB', (8, 8), 'cyan').save(photo)
+            fake = FakeRunner({'ok': True})
+            planner = CodexPlanner(runner=fake, command=['codex.exe'])
+            result = planner.request_json('사진을 보세요', {'type': 'object'},
+                                          root / 'plan', Stop(), images=[photo])
+            self.assertEqual(result, {'ok': True})
+            args, options = fake.calls[0]
+            self.assertEqual(args[args.index('--image') + 1], str(photo))
+            self.assertNotIn(str(photo), options['stdin_path'].read_text(encoding='utf-8'))
+            self.assertTrue((root / 'plan' / 'image-inputs.json').is_file())
 
     def test_stale_id_is_rejected(self):
         bad = reply(); bad['request_id'] = 'old'
@@ -92,7 +108,7 @@ class CodexTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(RuntimeError):
                 CodexPlanner(runner=FakeRunner(reply(), 1), command=['codex']).ask('x', request(), tmp, Stop())
-            self.assertEqual(json.loads((Path(tmp)/'codex_status.json').read_text())['status'], 'failed')
+            self.assertEqual(json.loads((Path(tmp)/'codex_status.json').read_text(encoding='utf-8'))['status'], 'failed')
 
     def test_cyber_policy_block_stops_with_clear_reason_and_no_retry(self):
         calls = []
@@ -107,7 +123,7 @@ class CodexTests(unittest.TestCase):
             self.assertIn('접근 정책', str(failure.exception))
             self.assertNotIn('access_programs.cyber', str(failure.exception))
             self.assertEqual(len(calls), 1)
-            status = json.loads((Path(tmp)/'codex_status.json').read_text())
+            status = json.loads((Path(tmp)/'codex_status.json').read_text(encoding='utf-8'))
             self.assertEqual(status['failure_kind'], 'cyber_access_restricted')
             self.assertFalse((Path(tmp)/'response.json').exists())
 
@@ -231,7 +247,7 @@ class CodexTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, '버전 확인 실패'):
                 planner.diagnose(Path(tmp)/'diagnostics', Stop())
             self.assertEqual(len(fake.calls), 1)
-            self.assertEqual(json.loads((Path(tmp)/'diagnostics/launcher.json').read_text()),
+            self.assertEqual(json.loads((Path(tmp)/'diagnostics/launcher.json').read_text(encoding='utf-8')),
                              {'executable': 'node.exe', 'arguments': ['codex.js']})
 
     def test_winerror193_records_executable_and_does_not_retry_with_shell(self):

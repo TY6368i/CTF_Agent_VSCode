@@ -4,6 +4,7 @@ import os
 import shutil
 from pathlib import Path
 from threading import Event
+from unittest.mock import Mock
 
 from desktop_agent.ignite_agent import IgniteAgent, target_ip, schema, validate, verified_candidates, normalize_timing
 from desktop_agent.interactive_ssh import Terminal
@@ -12,8 +13,10 @@ from desktop_agent.interactive_ssh import Terminal
 class FakePlanner:
     def __init__(self, actions):
         self.actions = iter(actions)
+        self.requests = []
     def request_json(self, prompt, output_schema, folder, stop):
         request = __import__('json').loads((folder / 'request.json').read_text(encoding='utf-8'))
+        self.requests.append(request)
         result = next(self.actions).copy()
         result.update(schema='ignite-plan/v1', session_id=request['session_id'],
                       request_id=request['request_id'])
@@ -59,6 +62,45 @@ def action(kind, terminal='', command='', value='', evidence=None, flags=None):
 
 
 class IgniteTests(unittest.TestCase):
+    def test_default_has_no_global_step_cap_beyond_sixty(self):
+        planner = FakePlanner([action('interactive_start', 'terminal1', command='long-command')]
+                              + [action('wait', 'terminal1') for _ in range(60)]
+                              + [action('need_user')])
+        messages = []
+        with tempfile.TemporaryDirectory() as tmp:
+            result = IgniteAgent('10.1.2.3', planner, {}, Event(), tmp,
+                                 log=messages.append, terminal_factory=FakeTerminals).run()
+        self.assertEqual(result['status'], 'needs_user')
+        self.assertEqual(len(planner.requests), 62)
+        self.assertIsNone(planner.requests[60]['steps_remaining'])
+        self.assertIsNone(planner.requests[60]['run_time_limit_seconds'])
+        self.assertIn('전체 시간 제한 없음 · 전체 단계 제한 없음', messages[0])
+
+    def test_configured_step_cap_pauses_after_exact_count(self):
+        planner = FakePlanner([action('interactive_start', 'terminal1', command='long-command'),
+                               action('wait', 'terminal1')])
+        messages = []
+        with tempfile.TemporaryDirectory() as tmp:
+            result = IgniteAgent('10.1.2.3', planner,
+                                 {'ctf_max_steps': 2, 'ctf_max_seconds': 3600}, Event(), tmp,
+                                 log=messages.append, terminal_factory=FakeTerminals).run()
+        self.assertEqual(result['status'], 'paused')
+        self.assertEqual([request['steps_remaining'] for request in planner.requests], [2, 1])
+        self.assertEqual(planner.requests[0]['run_time_limit_seconds'], 3600)
+        self.assertIn('전체 최대 3600초 · 최대 2단계', messages[0])
+
+    def test_observed_interactive_result_preserves_running_and_hides_input(self):
+        observer = Mock()
+        plans = [action('interactive_start', 'terminal1', command='interactive-test-command'),
+                 action('input', 'terminal1', value='private-test-value'), action('need_user')]
+        with tempfile.TemporaryDirectory() as tmp:
+            IgniteAgent('10.1.2.3', FakePlanner(plans), {}, Event(), tmp,
+                        terminal_factory=FakeTerminals, observer=observer).run()
+        results = [call for call in observer.emit.call_args_list if call.args[0] == 'result']
+        self.assertEqual([call.args[1] for call in results], ['running', 'success'])
+        self.assertNotIn('private-test-value', str(observer.mock_calls))
+        self.assertNotIn('interactive-test-command', str(observer.mock_calls))
+
     def test_wait_values_are_bounded_without_changing_command_or_model_reply(self):
         raw = action('command', 'terminal1', command='whoami')
         raw.update(wait_seconds=120, idle_seconds=0)
@@ -95,7 +137,7 @@ class IgniteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reason'):
                 IgniteAgent('10.1.2.3', FakePlanner([raw]), {}, Event(),
                             tmp, terminal_factory=FakeTerminals).run()
-            diagnostic = __import__('json').loads(next(Path(tmp).glob('*/validation-error.json')).read_text())
+            diagnostic = __import__('json').loads(next(Path(tmp).glob('*/validation-error.json')).read_text(encoding='utf-8'))
             self.assertEqual(diagnostic['reason_length'], 0)
             self.assertEqual(diagnostic['wait_seconds'], 20)
 

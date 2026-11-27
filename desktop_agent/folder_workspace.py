@@ -15,12 +15,22 @@ SKIP = {'.git', '.ssh', '.venv', 'node_modules', '__pycache__'}
 
 class FolderWorkspace:
     def __init__(self, root, stop):
-        self.root = Path(root).expanduser().resolve(strict=True)
-        if not self.root.is_dir():
-            raise ValueError('폴더를 선택하세요.')
+        selected = Path(root).expanduser()
+        if self._link(selected):
+            raise ValueError('링크/정션 파일은 읽지 않습니다.')
+        selected = selected.resolve(strict=True)
+        if not selected.is_dir() and not selected.is_file():
+            raise ValueError('자료 파일 또는 폴더를 선택하세요.')
+        self.selection = selected
+        self.root = selected.parent if selected.is_file() else selected
         self.stop = stop
         self.files = {}
         self.truncated = False
+        if selected.is_file():
+            self.files[selected.name] = {'path': selected.name,
+                                         'bytes': selected.stat().st_size,
+                                         'extension': selected.suffix.lower()}
+            return
         visited = 0
         for parent, dirs, files in os.walk(self.root, followlinks=False):
             check_stop(stop)
@@ -94,7 +104,19 @@ class FolderWorkspace:
                 text = '\n'.join(f'{item.filename}\t{item.file_size}'
                                  for item in archive.infolist()[:500])
             kind = 'archive_listing_no_extraction'
-        elif suffix in ('.hwp', '.exe', '.dll', '.so', '.elf', '.png', '.jpg', '.jpeg', '.gif', '.pcap', '.pcapng'):
+        elif suffix in ('.png', '.jpg', '.jpeg', '.gif', '.webp'):
+            from PIL import Image, UnidentifiedImageError
+            try:
+                with Image.open(io.BytesIO(data)) as image:
+                    width, height = image.size
+                    if image.format not in ('PNG', 'JPEG', 'GIF', 'WEBP') or width * height > 20_000_000:
+                        raise ValueError('지원하지 않거나 너무 큰 사진입니다.')
+                    image.verify()
+                    text = f'{image.format} 사진 {width}×{height} 픽셀. OCR 텍스트는 없습니다.'
+            except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+                raise ValueError('사진을 읽을 수 없습니다.') from exc
+            kind = 'image_metadata_no_ocr'
+        elif suffix in ('.hwp', '.exe', '.dll', '.so', '.elf', '.pcap', '.pcapng'):
             text = data[:4096].hex(' ')
             kind = 'binary_prefix_hex'
         else:

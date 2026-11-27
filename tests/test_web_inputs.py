@@ -101,7 +101,7 @@ class WebInputTests(unittest.TestCase):
         self.attach(page)
         with patch('desktop_agent.web_planner.time.monotonic',lambda:page.ticks):
             with self.assertRaises(ComposerSelectionError):self.bridge.ready_composer(self.stop)
-        data=(Path(self.temp.name)/'gpt_diagnostics.json').read_text()
+        data=(Path(self.temp.name)/'gpt_diagnostics.json').read_text(encoding='utf-8')
         self.assertNotIn('private-conversation',data); self.assertNotIn('secret',data)
         self.assertEqual(json.loads(data)['pages'][0]['generic'],[])
 

@@ -3,8 +3,10 @@ import os
 from pathlib import Path
 from .protocol import extract_json, write_json
 
-DEFAULTS = {'codex_path': '', 'codex_model': '', 'codex_timeout_seconds': 180,
+DEFAULTS = {'codex_path': '', 'codex_model': '', 'codex_daybreak': False,
+            'codex_timeout_seconds': 180,
             'jev_model': 'jev-latest', 'kali_vm_name': '', 'max_seconds': 1200,
+            'ctf_max_seconds': 0, 'ctf_max_steps': 0,
             'max_plans': 8, 'max_actions': 30,
             'kali_ssh_host': '', 'kali_ssh_user': 'kali', 'kali_ssh_port': 22,
             'kali_ssh_key': '~/.ssh/jev_kali_ed25519', 'kali_command_timeout_seconds': 120,
@@ -27,7 +29,10 @@ def load_settings(folder):
                 'kali_ssh_host', 'kali_ssh_user', 'kali_ssh_key', 'web_target_url'):
         if not isinstance(settings[key], str) or any(ord(c) < 32 for c in settings[key]):
             raise ValueError('설정 문자열 오류: ' + key)
+    if type(settings['codex_daybreak']) is not bool:
+        raise ValueError('Daybreak 설정은 true 또는 false여야 합니다.')
     for key, lo, hi in [('codex_timeout_seconds', 10, 1200), ('max_seconds', 1, 1200),
+                        ('ctf_max_seconds', 0, 86400), ('ctf_max_steps', 0, 100000),
                         ('max_plans', 1, 20), ('max_actions', 1, 100),
                         ('kali_ssh_port', 1, 65535), ('kali_command_timeout_seconds', 1, 120)]:
         value = settings[key]
@@ -57,7 +62,7 @@ def save_ssh_target(folder, target, port=22):
     return settings
 
 
-def save_dashboard_settings(folder, ssh_target, port, web_target, minutes):
+def save_dashboard_settings(folder, ssh_target, port, web_target, minutes, *, daybreak=None):
     """Validate the visible controls together before writing any setting."""
     from .ssh_transport import validate_connection
     from .web_audit import target_url
@@ -79,10 +84,14 @@ def save_dashboard_settings(folder, ssh_target, port, web_target, minutes):
         raise ValueError('SSH 포트는 1~65535의 정수여야 합니다.')
     if not 1 / 60 <= minute_value <= 20 or not minute_value == minute_value:
         raise ValueError('시간 제한은 1초~20분이어야 합니다.')
+    if daybreak is not None and type(daybreak) is not bool:
+        raise ValueError('Daybreak 설정은 선택하거나 해제해야 합니다.')
     seconds = round(minute_value * 60)
     settings.update(kali_ssh_user=user, kali_ssh_host=host,
                     kali_ssh_port=port_number, max_seconds=seconds,
                     web_target_url=target_url(web_target) if web_target.strip() else '')
+    if daybreak is not None:
+        settings['codex_daybreak'] = daybreak
     if host:
         validate_connection(settings)
     write_json(Path(folder) / 'settings.json', settings)

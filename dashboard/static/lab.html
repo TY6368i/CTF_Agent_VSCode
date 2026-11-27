@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1019">
+  <meta name="ctf-token" content="__CONTROL_TOKEN__">
+  <title>내부망 실습실 · CTF Agent</title>
+  <script src="/static/dashboard-theme.js"></script>
+  <link rel="stylesheet" href="/static/lab.css">
+  <script type="module" src="/static/lab-data.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">실습 화면으로 건너뛰기</a>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="brand" href="/" aria-label="CTF Agent 시스템 관제"><i class="brand-icon" aria-hidden="true"><b></b><b></b><b></b></i><strong>CTF<span>AGENT</span></strong></a>
+      <nav aria-label="화면 이동"><a href="/">시스템 관제</a><a href="/lab" aria-current="page">내부망 실습실</a></nav>
+      <a class="site-link" href="/lab/site/" target="_blank" rel="noopener noreferrer" aria-label="실습 사이트 열기 (새 창)"><span class="site-link-full">실습 사이트 열기</span><span class="site-link-short" aria-hidden="true">사이트</span><span class="external" aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main id="main">
+    <header class="page-head">
+      <div>
+        <h1><span class="screen-title">내부망 실습실</span><span class="print-only">내부망 실습 결과 보고서</span></h1>
+        <p>별빛 자료관의 네 경로를 점검하고, 실제 HTTP 응답과 예상 값을 비교합니다.</p>
+      </div>
+      <div class="actions">
+        <label class="scenario-picker">새 점검 상태<select id="lab-scenario"><option value="normal">정상 운영</option><option value="maintenance">서비스 점검</option></select></label>
+        <label class="button secondary import"><i class="import-icon" aria-hidden="true">↑</i>VM 기록 가져오기<input type="file" id="lab-import" accept=".json,application/json"></label>
+        <button class="button primary" id="lab-run" type="button"><i class="play" aria-hidden="true"></i>로컬 점검 실행</button>
+      </div>
+    </header>
+    <div class="run-bar">
+      <div class="toggle" role="group" aria-label="화면 테마">
+        <button type="button" data-theme-choice="light" aria-pressed="false">화이트</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="true">블랙</button>
+      </div>
+      <div class="picker"><label for="lab-history">실행 이력</label><select id="lab-history"><option>기록 불러오는 중</option></select></div>
+      <p id="lab-notice" role="status" aria-live="polite"></p>
+      <button type="button" id="lab-print" class="print-button" disabled><i class="printer-icon" aria-hidden="true"></i>인쇄 / PDF</button>
+    </div>
+    <div class="station" aria-label="실습 분석 화면">
+      <section class="lab-panel site-panel" aria-labelledby="site-heading">
+        <header class="panel-head">
+          <h2 id="site-heading"><i class="glyph site-icon" aria-hidden="true"></i>사이트 경로 맵</h2>
+          <span class="metric" data-metric="site">별빛 자료관</span>
+          <button class="expand" type="button" data-expand="site" aria-label="사이트 경로 맵 확대" title="사이트 경로 맵 확대" aria-haspopup="dialog"></button>
+        </header>
+        <div class="stage" data-stage="site" aria-label="별빛 자료관의 고정 경로 입체 모형">
+          <div class="fallback" data-fallback="site" aria-hidden="true"></div>
+          <button class="angle" data-angle="site" type="button" hidden>위에서 보기</button>
+        </div>
+        <div class="panel-foot">
+          <div class="choices" data-choices="site" role="group" aria-label="사이트 경로 선택"></div>
+          <p class="detail" data-detail="site" aria-live="polite">조회할 경로를 선택하세요.</p>
+        </div>
+      </section>
+      <section class="lab-panel flow-panel" aria-labelledby="flow-heading">
+        <header class="panel-head">
+          <h2 id="flow-heading"><i class="glyph flow-icon" aria-hidden="true"></i>HTTP 요청 흐름</h2>
+          <span class="metric" data-metric="flow">측정 대기</span>
+          <button class="expand" type="button" data-expand="flow" aria-label="HTTP 요청 흐름 확대" title="HTTP 요청 흐름 확대" aria-haspopup="dialog"></button>
+        </header>
+        <div class="stage" data-stage="flow" aria-label="점검기, 실습 사이트, 관찰 기록 사이의 요청 흐름">
+          <div class="fallback" data-fallback="flow" aria-hidden="true"></div>
+          <button class="angle" data-angle="flow" type="button" hidden>위에서 보기</button>
+        </div>
+        <div class="panel-foot">
+          <div class="choices" data-choices="flow" role="group" aria-label="요청 단계 선택"></div>
+          <p class="detail" data-detail="flow" aria-live="polite">확인할 단계를 선택하세요.</p>
+        </div>
+      </section>
+      <section class="lab-panel latency-panel" aria-labelledby="latency-heading">
+        <header class="panel-head">
+          <h2 id="latency-heading"><i class="glyph latency-icon" aria-hidden="true"></i>경로별 응답 시간</h2>
+          <span class="metric" data-metric="latency">측정 대기</span>
+          <button class="expand" type="button" data-expand="latency" aria-label="경로별 응답 시간 확대" title="경로별 응답 시간 확대" aria-haspopup="dialog"></button>
+        </header>
+        <div class="stage" data-stage="latency" aria-label="각 경로의 HTTP 응답 시간을 나타내는 입체 막대그래프">
+          <div class="fallback" data-fallback="latency" aria-hidden="true"></div>
+          <button class="angle" data-angle="latency" type="button" hidden>위에서 보기</button>
+        </div>
+        <div class="panel-foot">
+          <div class="choices" data-choices="latency" role="group" aria-label="응답 시간을 확인할 경로 선택"></div>
+          <p class="detail" data-detail="latency" aria-live="polite">경로를 선택해 측정값을 확인하세요.</p>
+        </div>
+      </section>
+      <section class="lab-panel verdict-panel" aria-labelledby="verdict-heading">
+        <header class="panel-head">
+          <h2 id="verdict-heading"><i class="glyph verdict-icon" aria-hidden="true"></i>응답 일치 판정</h2>
+          <span class="metric" data-metric="verdict">판정 대기</span>
+          <button class="expand" type="button" data-expand="verdict" aria-label="응답 일치 판정 확대" title="응답 일치 판정 확대" aria-haspopup="dialog"></button>
+        </header>
+        <div class="stage" data-stage="verdict" aria-label="경로별 예상 응답과 실제 응답의 일치 여부">
+          <div class="fallback" data-fallback="verdict" aria-hidden="true"></div>
+          <button class="angle" data-angle="verdict" type="button" hidden>위에서 보기</button>
+        </div>
+        <div class="panel-foot">
+          <div class="choices" data-choices="verdict" role="group" aria-label="판정 근거를 확인할 경로 선택"></div>
+          <p class="detail" data-detail="verdict" aria-live="polite">경로를 선택해 판정 근거를 확인하세요.</p>
+        </div>
+      </section>
+    </div>
+    <section class="evidence" aria-labelledby="report-heading">
+      <header class="evidence-head">
+        <h2 id="report-heading">점검 기록</h2>
+        <div class="toggle" role="group" aria-label="기록 종류">
+          <button type="button" id="show-http" aria-controls="http-block" aria-pressed="true">HTTP 실측</button>
+          <button type="button" id="show-scenario" aria-controls="scenario-block" aria-pressed="false">모의 상황</button>
+        </div>
+      </header>
+      <div class="report-layout">
+        <div class="report-summary">
+          <div class="report-body">
+            <div class="ring" id="match-ring"><span class="sr-only">예상 응답 일치율 </span><strong id="match-percent">—</strong></div>
+            <div><h3 id="report-verdict">실행 대기</h3><p id="report-count">기록을 선택하거나 점검을 실행하세요.</p></div>
+          </div>
+          <dl class="metadata">
+            <div class="print-only"><dt>점검 사이트</dt><dd id="print-site">별빛 자료관</dd></div>
+            <div><dt>기록 출처</dt><dd data-origin>대기 중</dd></div>
+            <div><dt>실습 상태</dt><dd id="run-scenario">—</dd></div>
+            <div><dt>점검 시각</dt><dd id="run-time">—</dd></div>
+            <div><dt>기록 ID</dt><dd id="run-id">—</dd></div>
+          </dl>
+        </div>
+        <div class="records">
+          <div class="log-block" id="http-block">
+            <h3 class="print-only">HTTP 응답 관찰</h3>
+            <div class="log-scroller"><table><caption class="sr-only">경로별 예상 HTTP 상태, 관찰된 상태와 응답 시간</caption><thead><tr><th scope="col">경로</th><th scope="col">예상</th><th scope="col">관찰</th><th scope="col">소요 시간</th></tr></thead><tbody id="http-rows"></tbody></table></div>
+          </div>
+          <div class="log-block" id="scenario-block" hidden><h3 class="scenario-label">모의 훈련 이벤트</h3><ol id="scenario-rows"></ol></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog id="lab-focus" aria-label="확대 보기">
+    <button id="focus-close" type="button" autofocus>닫기</button>
+    <div id="focus-content"></div>
+  </dialog>
+</body>
+</html>

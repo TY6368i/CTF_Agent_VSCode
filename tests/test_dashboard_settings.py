@@ -40,3 +40,16 @@ class DashboardSettingsTests(unittest.TestCase):
             write_json(Path(tmp) / 'settings.json', settings)
             with self.assertRaises(ValueError):
                 load_settings(tmp)
+
+    def test_daybreak_checkbox_persists_and_legacy_caller_preserves_choice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            enabled = save_dashboard_settings(tmp, '', '22', '', '20', daybreak=True)
+            self.assertIs(enabled['codex_daybreak'], True)
+            self.assertIs(load_settings(tmp)['codex_daybreak'], True)
+            legacy = save_dashboard_settings(tmp, '', '22', '', '10')
+            self.assertIs(legacy['codex_daybreak'], True)
+            disabled = save_dashboard_settings(tmp, '', '22', '', '10', daybreak=False)
+            self.assertIs(disabled['codex_daybreak'], False)
+            with self.assertRaises(ValueError):
+                save_dashboard_settings(tmp, '', '22', '', '10', daybreak='true')
+            self.assertIs(load_settings(tmp)['codex_daybreak'], False)

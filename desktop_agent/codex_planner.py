@@ -1,10 +1,14 @@
 """Official Codex CLI transport; no browser automation or direct OpenAI API client."""
+import json
 import os
+import re
 import shutil
+import uuid
 from pathlib import Path
 from .budget import check_stop
+from .step_observer import observed_phase
 from .process_runner import run_process
-from .protocol import ACTIONS, KEYS, CHECKS, dump, extract_json, validate_reply, write_json, now
+from .protocol import ACTIONS, KEYS, CHECKS, dump, extract_json, unique_pairs, validate_reply, write_json, now
 
 
 def object_schema(properties):
@@ -92,10 +96,49 @@ class CyberAccessRestricted(RuntimeError):
     """The Codex service refused this cybersecurity request under account policy."""
 
 
+def _validated_thread_id(value):
+    try:
+        if isinstance(value, str) and str(uuid.UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise ValueError('Codex 대화 ID가 올바르지 않습니다.')
+
+
+def _completed_thread(events, expected_id):
+    """Check machine events in their original order, including the start beyond the output tail."""
+    thread_id = None
+    completed = False
+    if not events.is_file() or events.stat().st_size > 2_000_000:
+        raise ValueError('Codex 대화 이벤트 기록을 확인할 수 없습니다.')
+    with events.open(encoding='utf-8-sig') as stream:
+        for line in stream:
+            event = json.loads(line, object_pairs_hook=unique_pairs)
+            if not isinstance(event, dict):
+                raise ValueError('Codex 대화 이벤트 형식이 잘못되었습니다.')
+            kind = event.get('type')
+            if kind == 'thread.started':
+                if thread_id is not None or completed:
+                    raise ValueError('한 요청에 여러 Codex 대화가 기록되었습니다.')
+                thread_id = _validated_thread_id(event.get('thread_id'))
+                if expected_id is not None and thread_id != expected_id:
+                    raise ValueError('응답이 요청한 Codex 대화에 속하지 않습니다.')
+            elif kind == 'turn.completed':
+                if thread_id is None or completed:
+                    raise ValueError('Codex 대화 완료 이벤트 순서가 잘못되었습니다.')
+                completed = True
+            elif kind == 'turn.failed':
+                raise ValueError('Codex 대화 응답이 완료되지 않았습니다.')
+    if thread_id is None or not completed:
+        raise ValueError('Codex 대화 시작 또는 완료 이벤트를 확인할 수 없습니다.')
+    return thread_id
+
+
 class CodexPlanner:
     label = 'Codex CLI'
 
-    def __init__(self, config=None, log=None, runner=run_process, command=None):
+    def __init__(self, config=None, log=None, runner=run_process, command=None, observer=None):
+        self.observer = observer
         self.config = config or {}
         self.log = log or (lambda text: None)
         self.runner = runner
@@ -117,6 +160,16 @@ class CodexPlanner:
         if version['returncode'] != 0:
             raise RuntimeError('Codex CLI 버전 확인 실패. 설치 상태를 확인하세요. ' +
                                version['stderr'][-1800:].strip())
+        if self.config.get('codex_daybreak') is True:
+            found = re.fullmatch(r'codex(?:-cli)?\s+(\d+)\.(\d+)\.(\d+)(?:-([\w.]+))?',
+                                 version['stdout'].strip())
+            numbers = tuple(int(part) for part in found.group(1, 2, 3)) if found else ()
+            prerelease = bool(found and found.group(4))
+            if not numbers or numbers < (0, 163, 0) or (numbers == (0, 163, 0) and prerelease):
+                raise RuntimeError('Daybreak 실행에는 Codex CLI 0.163.0 이상이 필요합니다. '
+                                   '현재 선택된 CLI: ' + version['stdout'].strip() + '. '
+                                   'Codex CLI를 업데이트하거나 settings.json의 codex_path를 '
+                                   '지원 버전으로 지정하세요.')
         auth = self.runner(command + ['login', 'status'], folder=folder, stop=stop, timeout=15,
                            env=subscription_env(), prefix='auth')
         auth_text = (auth['stdout'] + auth['stderr']).lower()
@@ -126,28 +179,75 @@ class CodexPlanner:
             raise RuntimeError('Codex가 API 키로 로그인되어 있습니다. LOGIN_CODEX.bat에서 ChatGPT 로그인을 사용하세요.')
         return {'version': version['stdout'].strip(), 'authenticated': True}
 
-    def request_json(self, prompt, schema, folder, stop):
+    def request_json(self, prompt, schema, folder, stop, *, images=(), text_only=False):
+        with observed_phase(self.observer, 'analysis', 'Codex CLI 응답 파일 요청', 'codex'):
+            value, _ = self._request_json(prompt, schema, folder, stop, images=images, text_only=text_only)
+            return value
+
+    def request_chat(self, prompt, schema, folder, stop, *, thread_id=None, images=()):
+        """Return (schema response, native thread UUID) for a new or explicitly resumed chat."""
+        if thread_id is not None:
+            _validated_thread_id(thread_id)
+        with observed_phase(self.observer, 'analysis', 'Codex CLI 대화 요청', 'codex'):
+            return self._request_json(prompt, schema, folder, stop, images=images, text_only=True,
+                                      native_chat=True, thread_id=thread_id)
+
+    def _request_json(self, prompt, schema, folder, stop, *, images=(), text_only=False,
+                      native_chat=False, thread_id=None):
         check_stop(stop)
         folder = Path(folder).resolve()
         folder.mkdir(parents=True, exist_ok=True)
         response = folder / 'response.json'
         status = folder / 'codex_status.json'
-        if response.exists() or status.exists():
+        events = folder / 'codex.stdout.txt'
+        if response.exists() or status.exists() or (native_chat and events.exists()):
             raise RuntimeError('이 Codex 요청은 이미 시도했습니다. 이전 응답을 새 응답으로 사용하지 않습니다.')
         prompt_file = folder / 'prompt.txt'
         # Preserve LF on Windows. The CLI reads bytes from stdin, and request
         # framing must not depend on the host's newline translation.
         prompt_file.write_bytes(prompt.encode('utf-8'))
         write_json(folder / 'output.schema.json', schema)
-        argv = self.base_command() + [
-            'exec', '--sandbox', 'read-only', '--skip-git-repo-check',
-            '-c', 'forced_login_method="chatgpt"', '-c', 'model_provider="openai"',
-            '--output-schema', str(folder / 'output.schema.json'),
-            '--output-last-message', str(response), '-']
+        argv = self.base_command() + ['exec', '--sandbox', 'read-only']
+        if thread_id is not None:
+            argv.append('resume')
+        argv.extend(['--skip-git-repo-check', '-c', 'forced_login_method="chatgpt"',
+                     '-c', 'model_provider="openai"', '--output-schema', str(folder / 'output.schema.json'),
+                     '--output-last-message', str(response)])
+        if self.config.get('codex_daybreak') is True:
+            argv.extend(['-c', 'daybreak=true'])
+        if native_chat:
+            argv.append('--json')
+        if text_only:
+            # A chat reply has no executable action in its response schema.
+            # Restrict CLI capabilities for this invocation as well.
+            if not native_chat:
+                argv.append('--ephemeral')
+            argv.extend(['-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-c', 'agents.enabled=false'])
+            for feature in ('shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks',
+                            'browser_use', 'computer_use', 'code_mode', 'multi_agent_v2',
+                            'image_generation'):
+                argv.extend(['-c', 'features.' + feature + '=false'])
+        image_paths = []
+        if len(images) > 2:
+            raise ValueError('Codex 사진 입력은 최대 2개입니다.')
+        for item in images:
+            path = Path(item)
+            if (not path.is_absolute() or path.is_symlink() or not path.is_file()
+                    or path.suffix.lower() not in ('.png', '.jpg', '.jpeg')
+                    or path.stat().st_size > 8 * 1024 * 1024):
+                raise ValueError('Codex 사진 사본을 확인할 수 없습니다.')
+            image_paths.append(str(path.resolve()))
+        for path in image_paths:
+            argv.extend(['--image', path])
+        if image_paths:
+            write_json(folder / 'image-inputs.json', {'files': image_paths})
         # An existing settings.json may contain an empty value from earlier builds.
         # Pin Sol for this app without changing account access or retrying blocks.
         model = self.config.get('codex_model') or 'gpt-6-sol'
-        argv[-1:-1] = ['--model', model]
+        argv.extend(['--model', model])
+        if thread_id is not None:
+            argv.append(thread_id)
+        argv.append('-')
         self.log('Codex 요청 모델: ' + model)
         write_json(status, {'status': 'started', 'started_at': now()})
         try:
@@ -168,8 +268,13 @@ class CodexPlanner:
             if not response.is_file() or response.stat().st_size > 100000:
                 raise ValueError('Codex JSON 응답이 없거나 너무 큽니다.')
             value = extract_json(response.read_text(encoding='utf-8-sig'))
-            write_json(status, {'status': 'received', 'finished_at': now()})
-            return value
+            actual_id = _completed_thread(events, thread_id) if native_chat else None
+            check_stop(stop)
+            received = {'status': 'received', 'finished_at': now()}
+            if actual_id:
+                received['thread_id'] = actual_id
+            write_json(status, received)
+            return value, actual_id
         except Exception as exc:
             failure = {'status': 'failed', 'error': str(exc), 'finished_at': now()}
             if isinstance(exc, CyberAccessRestricted):
@@ -196,9 +301,10 @@ class CodexPlanner:
                   'kali_ssh가 있으면 Kali의 터미널 명령·파일·CLI 프로그램 작업에 우선 사용하세요. '
                   'kali_vm은 VirtualBox 자체 또는 게스트 화면의 GUI 조작이 명시된 목표에 사용하세요. '
                   '화면 조작 계획은 다음 단계에서 만듭니다. 도구를 쓰지 말고 JSON만 반환하세요. '
+                  '인사, 일반 질문, 설명 요청처럼 실제 앱 조작을 요청하지 않은 경우에는 unsupported로 답하세요. '
                   '앱 이름이 명확하지 않거나 여러 앱이 반드시 필요하면 unsupported로 답하세요.\n' +
                   dump({'goal': goal, 'catalog': catalog}))
-        result = self.request_json(prompt, schema, folder, stop)
+        result = self.request_json(prompt, schema, folder, stop, text_only=True)
         if (not isinstance(result, dict) or set(result) != {'app_id', 'reason'}
                 or result['app_id'] not in apps + ['unsupported']
                 or not isinstance(result['reason'], str) or len(result['reason']) > 2000):

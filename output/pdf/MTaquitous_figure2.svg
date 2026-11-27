@@ -1,0 +1,12 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="920" height="356" viewBox="0 0 920 356" role="img" aria-labelledby="title desc">
+<title id="title">MTaquitous 실행 세션 19개의 종료 상태</title>
+<desc id="desc">사용자 입력 필요 6회, 중지 5회, 일시정지 4회, 오류 3회, 완료 1회. 동일 문제를 반복 실행한 기록이다.</desc>
+<rect width="920" height="356" fill="white"/>
+<g font-family="Malgun Gothic, sans-serif" fill="#102b3c">
+<text x="0" y="38" fill="#007c76" font-weight="700" font-size="31">동일 문제 1개 · 실행 세션 19개 · 이력 862건</text>
+<g fill="#e8f0ef"><rect x="260" y="80" width="480" height="16"/><rect x="260" y="128" width="480" height="16"/><rect x="260" y="176" width="480" height="16"/><rect x="260" y="224" width="480" height="16"/><rect x="260" y="272" width="480" height="16"/></g>
+<g fill="#5491a3"><rect x="260" y="80" width="480" height="16"/><rect x="260" y="128" width="400" height="16"/><rect x="260" y="176" width="320" height="16"/><rect x="260" y="224" width="240" height="16"/></g>
+<rect x="260" y="272" width="80" height="16" fill="#007c76"/>
+<g font-size="25"><text x="0" y="98">사용자 입력 필요</text><text x="0" y="146">중지</text><text x="0" y="194">일시정지</text><text x="0" y="242">오류</text><text x="0" y="290">완료 (후보 확인)</text></g>
+<g text-anchor="end" font-size="25"><text x="914" y="98">6 / 19회</text><text x="914" y="146">5 / 19회</text><text x="914" y="194">4 / 19회</text><text x="914" y="242">3 / 19회</text><text x="914" y="290" fill="#007c76">1 / 19회</text></g>
+<text x="0" y="342" font-size="22" fill="#536c78">그림 2. MTaquitous 반복 실행 및 이어가기 세션의 최종 상태별 빈도.</text></g></svg>
