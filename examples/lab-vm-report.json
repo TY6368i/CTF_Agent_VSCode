@@ -1,0 +1,47 @@
+{
+  "schema": "lab-exercise/v1",
+  "id": "b31cd761-c85c-4fdb-825e-7da3a99b0994",
+  "started_at": "2026-11-19T17:00:20.291943+00:00",
+  "site": "별빛 자료관",
+  "scenario": "maintenance",
+  "observations": [
+    {
+      "path": "/",
+      "expected_status": 200,
+      "status": 200,
+      "elapsed_ms": 4.31
+    },
+    {
+      "path": "/health",
+      "expected_status": 200,
+      "status": 503,
+      "elapsed_ms": 3.59
+    },
+    {
+      "path": "/staff",
+      "expected_status": 403,
+      "status": 403,
+      "elapsed_ms": 2.94
+    },
+    {
+      "path": "/missing",
+      "expected_status": 404,
+      "status": 404,
+      "elapsed_ms": 3.01
+    }
+  ],
+  "scenario_events": [
+    {
+      "label": "점검 상황 접수",
+      "detail": "훈련용 상황 카드에 서비스 정기 점검이 등록됐습니다."
+    },
+    {
+      "label": "영향 범위 검토",
+      "detail": "모의 관제 담당자가 공개 자료와 상태 페이지의 응답 차이를 검토합니다."
+    },
+    {
+      "label": "복구 확인 인계",
+      "detail": "훈련 기록에 점검이 끝난 뒤 확인할 항목을 남깁니다."
+    }
+  ]
+}

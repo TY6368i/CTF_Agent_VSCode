@@ -14,3 +14,4 @@ jev-key.dpapi
 settings.json
 *.stdout.txt
 *.stderr.txt
+*.sqlite3

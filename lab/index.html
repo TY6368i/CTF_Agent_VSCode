@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>별빛 자료관 · 관측 기록</title>
+<style>
+:root{color-scheme:dark;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:#121429;color:#f3f1ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 82% 15%,#29264c 0,transparent 47%),#121429}
+main,header,footer{width:min(1040px,calc(100% - 48px));margin:auto}
+header{display:flex;align-items:center;gap:.75rem;padding:24px 0;border-bottom:1px solid #393950}
+header strong{font-size:1.1rem;letter-spacing:-.035em}
+.mark{display:grid;width:32px;height:32px;border:1px solid #b6a6ef;border-radius:50%;place-items:center;color:#ffc899;font:21px Georgia,serif}
+.site-meta{margin-left:auto;color:#b7b4cd;font-size:.8rem}
+.hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:30px;padding:52px 0 34px}
+.collection{color:#c5bdff;letter-spacing:.065em;font-size:.83rem}
+h1{font-size:clamp(34px,5.2vw,67px);letter-spacing:-.075em;line-height:1.15;margin:12px 0 19px}
+.intro{font-size:1rem;max-width:29em;line-height:1.85;color:#cccada;margin:0}
+.sky{isolation:isolate;overflow:hidden;position:relative;aspect-ratio:1.9;background:
+ radial-gradient(circle at 14% 23%,#f8e5b9 0 1px,transparent 2px),
+ radial-gradient(circle at 65% 15%,white 0 1px,transparent 2px),
+ radial-gradient(circle at 45% 33%,white 0 1px,transparent 2px),
+ radial-gradient(circle at 27% 58%,#d5cfff 0 1.4px,transparent 2px),
+ radial-gradient(circle at 90% 42%,#f8e5b9 0 1px,transparent 2px),
+ radial-gradient(ellipse at 90% 0%,#5b4e7d,#2e2f54 60%,#23273f);
+ border-radius:12px;border:1px solid #9182ae55}
+.sky::before,.sky::after{content:"";position:absolute;left:-20%;width:145%;bottom:-45%;height:81%;border-radius:50%;
+ background:repeating-radial-gradient(ellipse at center,transparent 0 10px,#d3c4f12a 11px 12px,transparent 13px 20px);
+ transform:rotate(9deg);border:1px solid #aa99d65c}
+.sky::after{left:33%;width:100%;bottom:-35%;transform:rotate(-16deg);background-color:#3337526b}
+.moon{position:absolute;top:20%;left:64%;width:15%;aspect-ratio:1;border-radius:50%;background:linear-gradient(135deg,#fff4d0,#f4b786);
+ box-shadow:0 0 37px 4px #f4bb9142}
+.orbit{position:absolute;top:7%;left:26%;width:57%;height:74%;border:1px solid #cec1ec55;border-radius:50%;transform:rotate(-29deg)}
+h2{font-size:1rem;letter-spacing:-.025em;margin:10px 0 14px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{display:flex;flex-direction:column;align-items:flex-start;border:1px solid #444359;background:#20223b;border-radius:10px;padding:18px 19px;
+ color:inherit;text-decoration:none;transition:background .16s,border-color .16s}
+.card:hover,.card:focus-visible{background:#2b2c48;border-color:#beb3fa}
+.card:focus-visible{outline:2px solid #fcd49e;outline-offset:2px}
+.tag{font:12px ui-monospace,Consolas,monospace;color:#c5bdff;overflow-wrap:anywhere}
+.card strong{font-size:1.02rem;margin:13px 0 6px}
+.card small{line-height:1.6;color:#c3c0d3}
+footer{margin-top:36px;border-top:1px solid #35364e;padding:17px 0 25px;color:#afadc3;font-size:.77rem}
+@media(max-width:650px){main,header,footer{width:calc(100% - 32px)}.hero{grid-template-columns:1fr;gap:18px;padding:27px 0 18px}.sky{aspect-ratio:2.7}.cards{grid-template-columns:1fr}.card strong{margin:8px 0 3px}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}}
+</style>
+</head>
+<body>
+<header><span class="mark" aria-hidden="true">✧</span><strong>별빛 자료관</strong><span class="site-meta">내부망 실습 사이트</span></header>
+<main>
+  <section class="hero" aria-labelledby="collection-title">
+    <div><span class="collection">가상 천문대 소장 자료</span><h1 id="collection-title">밤하늘<br>관측 기록</h1>
+      <p class="intro">공개 자료와 직원 전용 자료의 응답을 비교하고, 가상 자료관의 동작을 HTTP 기록으로 확인하세요.</p></div>
+    <div class="sky" aria-hidden="true"><div class="orbit"></div><div class="moon"></div></div>
+  </section>
+  <section aria-labelledby="resources"><h2 id="resources">자료관 이용</h2>
+    <div class="cards">
+      <a class="card" href="./health"><span class="tag">/health</span><strong>서비스 상태</strong><small>자료관의 상태 응답을 확인합니다.</small></a>
+      <a class="card" href="./staff"><span class="tag">/staff</span><strong>직원 전용 서고</strong><small>열람 제한에 적용되는 응답을 확인합니다.</small></a>
+      <a class="card" href="{{report_link}}"><span class="tag">{{report_tag}}</span><strong>{{report_label}}</strong><small>{{report_detail}}</small></a>
+    </div>
+  </section>
+</main>
+<footer>별빛 자료관 · 내부망 가상환경 훈련</footer>
+</body>
+</html>
